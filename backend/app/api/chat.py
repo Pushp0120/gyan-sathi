@@ -17,7 +17,7 @@ from app.models.upload import Upload
 from app.prompts.gujarati_tutor import build_system_prompt, build_user_context
 from app.schemas import ChatRequest, FeedbackRequest, ChatTitleRequest
 from app.services import cache_service, usage_service
-from app.services.ai_service import choose_model, get_ai_provider
+from app.services.ai_service import AIServiceError, choose_model, get_ai_provider
 from app.utils.text_sanitizer import clean_mixed_tokens, sanitize_gujarati
 from app.services.rag_service import build_rag_context, detect_filters, rag_retrieval_score, retrieve_chunks
 
@@ -250,10 +250,17 @@ def chat_stream(body: ChatRequest, user: User = Depends(get_current_user),
                 full.append(piece)
                 yield "data: " + json.dumps({"type": "delta", "content": piece},
                                             ensure_ascii=False) + "\n\n"
-        except Exception as exc:
+        except AIServiceError as exc:
+            # Log the machine-readable cause; show the matching Gujarati text.
+            logger.error("chat stream failed [%s]: %s", exc.code, exc.detail or exc.message)
+            yield "data: " + json.dumps({"type": "error", "content": exc.message,
+                                         "code": exc.code},
+                                        ensure_ascii=False) + "\n\n"
+        except Exception:
             logger.exception("stream failed")
             yield "data: " + json.dumps({"type": "error",
-                                         "content": "કંઈક સમસ્યા આવી છે. થોડીવાર પછી ફરી પ્રયાસ કરો."},
+                                         "content": "કંઈક સમસ્યા આવી છે. થોડીવાર પછી ફરી પ્રયાસ કરો.",
+                                         "code": "ai_error"},
                                         ensure_ascii=False) + "\n\n"
         finally:
             answer = clean_mixed_tokens(sanitize_gujarati("".join(full)))
