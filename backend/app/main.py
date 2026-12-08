@@ -164,6 +164,30 @@ def health(ai_probe: int = 0):
                             model=choose_model("ask"), temperature=0.0,
                             max_tokens=16, stream=False)
         probe.update(ok=True, answer=(out.get("content") or "")[:160])
+        # The chat UI uses the streaming path; probe it exactly the same way.
+        try:
+            stream = provider.chat([{"role": "user", "content": "Hi"}],
+                                   model=choose_model("ask"), temperature=0.0,
+                                   max_tokens=32, stream=True)
+            got: list[str] = []
+            for piece in stream:
+                got.append(piece)
+                if len(got) >= 5:
+                    break
+            probe["stream"] = {"ok": bool(got), "pieces": len(got),
+                               "sample": "".join(got)[:160]}
+        except AIServiceError as exc:
+            probe["stream"] = {"ok": False, "code": exc.code,
+                               "detail": (exc.detail or exc.message)[:800]}
+        except Exception as exc:  # noqa: BLE001
+            probe["stream"] = {"ok": False, "code": "exception",
+                               "detail": f"{type(exc).__name__}: {exc}"[:800]}
+        # RAG retrieval embeds the question before any chat call.
+        try:
+            vec = provider.embed(["hi"])
+            probe["embed_ok"] = len(vec[0]) if vec else 0
+        except Exception as exc:  # noqa: BLE001
+            probe["embed_ok"] = f"{type(exc).__name__}: {exc}"[:300]
     except AIServiceError as exc:
         probe.update(ok=False, code=exc.code, detail=(exc.detail or exc.message)[:800])
     except Exception as exc:  # noqa: BLE001 — diagnostics must never 500
