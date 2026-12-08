@@ -109,5 +109,66 @@ app.include_router(admin.router)
 
 
 @app.get("/api/health")
-def health():
-    return {"status": "ok", "app": "Gyan Sathi", "tagline": "તમારો અભ્યાસ, અમારો સાથી"}
+def health(ai_probe: int = 0):
+    """Liveness plus AI wiring. ``?ai_probe=1`` also runs one tiny live call.
+
+    Without this the only evidence of a provider failure was a Gujarati bubble
+    in the app; the probe reports the machine-readable code and the upstream
+    body that produced it.
+    """
+    import os
+    import time
+
+    from app.core.config import get_settings
+    from app.services.ai_service import AIServiceError, choose_model, get_ai_provider
+
+    s = get_settings()
+    payload = {
+        "status": "ok",
+        "app": "Gyan Sathi",
+        "tagline": "તમારો અભ્યાસ, અમારો સાથી",
+        "commit": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:12],
+        "ai": {
+            "provider": s.ai_provider,
+            "key_set": bool(s.nvidia_api_key or s.groq_api_key),
+            "base_url": s.nvidia_base_url if s.ai_provider != "groq" else s.groq_base_url,
+            "model": s.ai_model,
+            "model_advanced": s.ai_model_advanced,
+            "fallbacks": s.ai_model_fallback_list,
+        },
+    }
+    if not ai_probe:
+        return payload
+
+    started = time.time()
+    probe: dict = {}
+    try:
+        provider = get_ai_provider()
+        probe["provider"] = provider.name
+        base_url = getattr(provider, "base_url", "")
+        if base_url:
+            # /models names the ids this key can actually call, which is how a
+            # retired model id gets identified instead of guessed at.
+            try:
+                import requests as _requests
+
+                listing = _requests.get(f"{base_url.rstrip('/')}/models",
+                                        headers=provider._headers(), timeout=20)
+                if listing.ok:
+                    probe["served_models"] = [
+                        m.get("id") for m in (listing.json().get("data") or []) if m.get("id")
+                    ][:80]
+            except Exception:  # noqa: BLE001 — diagnostics only
+                pass
+        out = provider.chat([{"role": "user", "content": "Hi"}],
+                            model=choose_model("ask"), temperature=0.0,
+                            max_tokens=16, stream=False)
+        probe.update(ok=True, answer=(out.get("content") or "")[:160])
+    except AIServiceError as exc:
+        probe.update(ok=False, code=exc.code, detail=(exc.detail or exc.message)[:800])
+    except Exception as exc:  # noqa: BLE001 — diagnostics must never 500
+        probe.update(ok=False, code="exception",
+                     detail=f"{type(exc).__name__}: {exc}"[:800])
+    probe["ms"] = int((time.time() - started) * 1000)
+    payload["ai_probe"] = probe
+    return payload
