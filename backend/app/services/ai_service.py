@@ -13,6 +13,36 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+class AIServiceError(RuntimeError):
+    """Provider failure with a stable machine-readable code.
+
+    The chat SSE stream surfaces ``message`` to the student and logs ``code``
+    plus ``detail``, so a failure names its cause instead of every case
+    collapsing into one generic "કંઈક સમસ્યા આવી છે".
+    """
+
+    def __init__(self, code: str, message: str, detail: str = ""):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.detail = detail
+
+
+def _classify_http(status: int | None) -> tuple[str, str]:
+    """Map an upstream HTTP status to (code, student-facing Gujarati message)."""
+    if status in (401, 403):
+        return "ai_auth", "AI સેવાની ચાવી માન્ય નથી. કૃપા કરીને એડમિનને જાણ કરો."
+    if status == 404:
+        return "ai_model", "AI મોડેલ ઉપલબ્ધ નથી. કૃપા કરીને એડમિનને જાણ કરો."
+    if status == 413:
+        return "ai_payload", "પ્રશ્ન ખૂબ મોટો છે. ટૂંકો પ્રશ્ન પૂછીને ફરી પ્રયાસ કરો."
+    if status == 429:
+        return "ai_rate_limit", "AI સેવા પર ભાર વધારે છે. થોડીવાર પછી ફરી પ્રયાસ કરો."
+    if status is not None:
+        return "ai_unavailable", "AI સેવા હાલમાં ઉપલબ્ધ નથી. થોડીવાર પછી ફરી પ્રયાસ કરો."
+    return "ai_error", "AI સેવામાં સમસ્યા. થોડીવાર પછી ફરી પ્રયાસ કરો."
+
+
 def _post_json(session: "requests.Session", url: str, headers: dict, payload: dict, **kw):
     """POST with raw UTF-8 body. requests' json= uses ensure_ascii=True, which
     turns every Gujarati char into a 6-byte \\uXXXX escape and triples payload
@@ -111,12 +141,14 @@ class NVIDIAProvider(AIProvider):
         NOTHING has been yielded yet that is safe to retry; after partial
         content we must not retry (it would duplicate text)."""
         last_exc: Exception | None = None
+        last_status: int | None = None
         for attempt in range(3):
             pieces = 0
             err_msg = ""
             try:
                 with _post_json(self._session, url, self._headers(), payload,
                                 stream=True, timeout=(15, settings.ai_request_timeout)) as resp:
+                    last_status = resp.status_code
                     if resp.status_code in (429, 500, 502, 503, 504):
                         last_exc = RuntimeError(f"AI HTTP {resp.status_code}")
                         time.sleep(1.5 * (attempt + 1))
@@ -157,8 +189,14 @@ class NVIDIAProvider(AIProvider):
             if attempt < 2:
                 time.sleep(1.5 * (attempt + 1))
         if isinstance(last_exc, TimeoutError):
-            raise TimeoutError("AI સેવા ધીમી છે. થોડા સમય પછી ફરી પ્રયાસ કરો.")
-        raise RuntimeError("AI સેવામાં સમસ્યા. થોડીવાર પછી ફરી પ્રયાસ કરો.") from last_exc
+            raise AIServiceError("ai_timeout", "AI સેવા ધીમી છે. થોડા સમય પછી ફરી પ્રયાસ કરો.",
+                                 detail=str(last_exc)) from last_exc
+        if last_status is None or last_status == 200:
+            # 200 with no content is the in-band ResourceExhausted/empty case.
+            code, message = "ai_empty", "AI એ ખાલી જવાબ આપ્યો. થોડીવાર પછી ફરી પ્રયાસ કરો."
+        else:
+            code, message = _classify_http(last_status)
+        raise AIServiceError(code, message, detail=str(last_exc)) from last_exc
 
     def embed(self, texts: list[str], input_type: str = "query") -> list[list[float]]:
         """Embed texts. NVIDIA NIM limits ~8 inputs/call for some models; batch accordingly."""
@@ -247,6 +285,7 @@ class GroqProvider(AIProvider):
 
     def _stream_response(self, url: str, payload: dict) -> Generator[str, None, None]:
         """Yield content deltas from an SSE stream."""
+        pieces = 0
         try:
             with _post_json(self._session, url, self._headers(), payload,
                             stream=True, timeout=(15, settings.ai_request_timeout)) as resp:
@@ -262,14 +301,22 @@ class GroqProvider(AIProvider):
                         delta = chunk["choices"][0].get("delta", {}) or {}
                         piece = delta.get("content")
                         if piece:
+                            pieces += 1
                             yield piece
                     except (json.JSONDecodeError, KeyError, IndexError):
                         continue
+        except requests.HTTPError as exc:
+            status = getattr(exc.response, "status_code", None)
+            code, message = _classify_http(status)
+            raise AIServiceError(code, message, detail=f"HTTP {status}") from exc
         except requests.Timeout:
-            raise TimeoutError("AI સેવા ધીમી છે.")
+            raise AIServiceError("ai_timeout", "AI સેવા ધીમી છે. થોડા સમય પછી ફરી પ્રયાસ કરો.")
         except Exception as exc:
             logger.exception("AI stream failed")
-            raise RuntimeError("AI સેવામાં સમસ્યા. થોડીવાર પછી ફરી પ્રયાસ કરો.") from exc
+            raise AIServiceError("ai_error", "AI સેવામાં સમસ્યા. થોડીવાર પછી ફરી પ્રયાસ કરો.",
+                                 detail=str(exc)) from exc
+        if not pieces:
+            raise AIServiceError("ai_empty", "AI એ ખાલી જવાબ આપ્યો. થોડીવાર પછી ફરી પ્રયાસ કરો.")
 
     def embed(self, texts: list[str], input_type: str = "query") -> list[list[float]]:
         """Embeddings stay on NVIDIA (vectors in DB were built with it)."""
@@ -321,11 +368,18 @@ def get_ai_provider() -> AIProvider:
     else:
         logger.warning("Using MockProvider — set NVIDIA_API_KEY for real answers")
         _provider = MockProvider()
+    logger.info("AI provider=%s model=%s", _provider.name, choose_model("ask"))
     return _provider
 
 
 def choose_model(mode: str = "ask") -> str:
     """Route harder tasks to the advanced model."""
-    if mode in ("quiz", "mcq", "important", "summary"):
-        return settings.ai_model_advanced
-    return settings.ai_model
+    advanced = mode in ("quiz", "mcq", "important", "summary")
+    configured = settings.ai_model_advanced if advanced else settings.ai_model
+    if settings.ai_provider == "groq":
+        # AI_MODEL defaults to an NVIDIA NIM id. Groq answers that with
+        # HTTP 404 model_not_found, so fall back to the Groq model unless the
+        # operator pointed AI_MODEL at a Groq model explicitly.
+        fallback = settings.groq_model_advanced if advanced else settings.groq_model
+        return configured if not configured.startswith("nvidia/") else fallback
+    return configured
