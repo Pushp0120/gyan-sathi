@@ -145,6 +145,25 @@ def health(ai_probe: int = 0):
     try:
         provider = get_ai_provider()
         probe["provider"] = provider.name
+
+        def _timed_stream(msgs: list[dict], model: str, max_pieces: int = 12,
+                          max_tokens: int = 48) -> dict:
+            """Time-to-first-token and total for the first N pieces of a stream."""
+            t = time.perf_counter()
+            ttft = None
+            text: list[str] = []
+            for piece in provider.chat(msgs, model=model, temperature=0.0,
+                                       max_tokens=max_tokens, stream=True):
+                if ttft is None:
+                    ttft = int((time.perf_counter() - t) * 1000)
+                text.append(piece)
+                if len(text) >= max_pieces:
+                    break
+            return {"ok": bool(text), "ttft_ms": ttft,
+                    "ms": int((time.perf_counter() - t) * 1000),
+                    "pieces": len(text), "sample": "".join(text)[:120],
+                    "prompt_chars": sum(len(m.get("content") or "") for m in msgs)}
+
         base_url = getattr(provider, "base_url", "")
         if base_url:
             # /models names the ids this key can actually call, which is how a
@@ -160,22 +179,16 @@ def health(ai_probe: int = 0):
                     ][:80]
             except Exception:  # noqa: BLE001 — diagnostics only
                 pass
+        t_chat = time.perf_counter()
         out = provider.chat([{"role": "user", "content": "Hi"}],
                             model=choose_model("ask"), temperature=0.0,
                             max_tokens=16, stream=False)
         probe.update(ok=True, answer=(out.get("content") or "")[:160])
+        probe["chat_ms"] = int((time.perf_counter() - t_chat) * 1000)
         # The chat UI uses the streaming path; probe it exactly the same way.
         try:
-            stream = provider.chat([{"role": "user", "content": "Hi"}],
-                                   model=choose_model("ask"), temperature=0.0,
-                                   max_tokens=32, stream=True)
-            got: list[str] = []
-            for piece in stream:
-                got.append(piece)
-                if len(got) >= 5:
-                    break
-            probe["stream"] = {"ok": bool(got), "pieces": len(got),
-                               "sample": "".join(got)[:160]}
+            probe["stream"] = _timed_stream(
+                [{"role": "user", "content": "Hi"}], choose_model("ask"), 5, 32)
         except AIServiceError as exc:
             probe["stream"] = {"ok": False, "code": exc.code,
                                "detail": (exc.detail or exc.message)[:800]}
@@ -184,8 +197,10 @@ def health(ai_probe: int = 0):
                                "detail": f"{type(exc).__name__}: {exc}"[:800]}
         # RAG retrieval embeds the question before any chat call.
         try:
+            t_embed = time.perf_counter()
             vec = provider.embed(["hi"])
             probe["embed_ok"] = len(vec[0]) if vec else 0
+            probe["embed_ms"] = int((time.perf_counter() - t_embed) * 1000)
         except Exception as exc:  # noqa: BLE001
             probe["embed_ok"] = f"{type(exc).__name__}: {exc}"[:300]
         # Which embedding ids still answer, and at what dimension (the stored
@@ -219,21 +234,41 @@ def health(ai_probe: int = 0):
                 {"role": "system", "content": build_user_context(10, None, None, "gu")},
                 {"role": "user", "content": "પ્રકાશસંશ્લેષણ એટલે શું? ટૂંકમાં સમજાવો."},
             ]
-            stream = provider.chat(tutor_msgs, model=choose_model("ask"),
-                                   temperature=0.2, max_tokens=64, stream=True)
-            got2: list[str] = []
-            for piece in stream:
-                got2.append(piece)
-                if len(got2) >= 12:
-                    break
-            probe["tutor"] = {"ok": bool(got2), "pieces": len(got2),
-                             "sample": "".join(got2)[:160]}
+            probe["tutor"] = _timed_stream(tutor_msgs, choose_model("ask"), 12, 64)
         except AIServiceError as exc:
             probe["tutor"] = {"ok": False, "code": exc.code,
                               "detail": (exc.detail or exc.message)[:800]}
         except Exception as exc:  # noqa: BLE001
             probe["tutor"] = {"ok": False, "code": "exception",
                               "detail": f"{type(exc).__name__}: {exc}"[:800]}
+        # Prompt size is the other half of the wait: now that vector search
+        # answers again, every question carries a textbook context block.
+        try:
+            from app.prompts.gujarati_tutor import build_system_prompt, build_user_context
+
+            base_msgs = [
+                {"role": "system", "content": build_system_prompt("ask")},
+                {"role": "system", "content": build_user_context(10, None, None, "gu")},
+                {"role": "user", "content": "પ્રકાશસંશ્લેષણ એટલે શું? ટૂંકમાં સમજાવો."},
+            ]
+            rag_ctx = ("સંદર્ભ સામગ્રી: પ્રકાશસંશ્લેષણ એ વનસ્પતિમાં થતી પ્રક્રિયા છે જેમાં "
+                       "સૂર્યપ્રકાશ, પાણી અને કાર્બન ડાયોક્સાઇડમાંથી ખોરાક બને છે. ") * 120
+            rag_msgs = base_msgs[:2] + [{"role": "system", "content": rag_ctx[:12000]}] + base_msgs[2:]
+            probe["tutor_with_rag"] = _timed_stream(rag_msgs, choose_model("ask"), 12, 64)
+            # Lighter ids this key can call, same short prompt, so the model's
+            # share of the wait shows up separately from prompt size.
+            probe["models_ms"] = {}
+            for candidate in ("nvidia/nemotron-3.5-lightning-30b-a3b",
+                              "nvidia/nemotron-3.5-bolt-e4b",
+                              "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"):
+                try:
+                    probe["models_ms"][candidate] = _timed_stream(base_msgs, candidate, 8, 48)
+                except Exception as exc:  # noqa: BLE001
+                    probe["models_ms"][candidate] = {
+                        "ok": False, "code": f"{type(exc).__name__}: {exc}"[:200]}
+        except Exception as exc:  # noqa: BLE001
+            probe["tutor_with_rag"] = {"ok": False,
+                                       "code": f"{type(exc).__name__}: {exc}"[:200]}
     except AIServiceError as exc:
         probe.update(ok=False, code=exc.code, detail=(exc.detail or exc.message)[:800])
     except Exception as exc:  # noqa: BLE001 — diagnostics must never 500
