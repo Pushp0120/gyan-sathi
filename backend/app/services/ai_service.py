@@ -197,7 +197,8 @@ class NVIDIAProvider(AIProvider):
         Nothing has been yielded on the failure paths that retry, so another
         model (or the same one without provider extras) can still answer. Once
         partial text has reached the student we must not retry: it would
-        duplicate what they already read."""
+        duplicate what they already read.
+        """
         errors: list[AIServiceError] = []
         for candidate in self._candidate_models(payload["model"]):
             body = self._payload(candidate, payload["messages"], payload["temperature"],
@@ -228,7 +229,8 @@ class NVIDIAProvider(AIProvider):
         """One model's SSE stream, with retries for transient upstream errors.
 
         NVIDIA's free tier sometimes returns HTTP 200 whose stream carries an
-        in-band error (e.g. ResourceExhausted) and no content at all."""
+        in-band error (e.g. ResourceExhausted) and no content at all.
+        """
         last_exc: Exception | None = None
         last_status: int | None = None
         for attempt in range(3):
@@ -295,24 +297,53 @@ class NVIDIAProvider(AIProvider):
         raise AIServiceError(code, message, detail=str(last_exc)) from last_exc
 
     def embed(self, texts: list[str], input_type: str = "query") -> list[list[float]]:
-        """Embed texts. NVIDIA NIM limits ~8 inputs/call for some models; batch accordingly."""
+        """Embed texts, degrading across embedding ids the way chat does.
+
+        An embedding id can be retired — nvidia/nemotron-3-embed-1b now answers
+        HTTP 410 Gone — which quietly dropped the tutor back to keyword-only
+        retrieval. Try the configured id, then the fallbacks; skip any model
+        whose vectors do not match the dimension the index stores, or every
+        insert and every vector search would fail.
+        NVIDIA NIM limits ~8 inputs/call for some models; batch accordingly.
+        """
         url = f"{self.base_url}/embeddings"
-        out: list[list[float]] = []
         batch = 8
-        for i in range(0, len(texts), batch):
-            part = texts[i:i + batch]
-            payload = {
-                "input": part,
-                "model": settings.ai_embedding_model,
-                "input_type": input_type,
-                "encoding_format": "float",
-            }
-            resp = _post_json(self._session, url, self._headers(), payload,
-                              timeout=settings.ai_request_timeout)
-            resp.raise_for_status()
-            data = sorted(resp.json()["data"], key=lambda d: d["index"])
-            out.extend(d["embedding"] for d in data)
-        return out
+        models = list(dict.fromkeys([settings.ai_embedding_model,
+                                     *settings.ai_embedding_fallback_list]))
+        last_exc: Exception | None = None
+        for model in models:
+            out: list[list[float]] = []
+            try:
+                for i in range(0, len(texts), batch):
+                    payload = {
+                        "input": texts[i:i + batch],
+                        "model": model,
+                        "input_type": input_type,
+                        "encoding_format": "float",
+                    }
+                    resp = _post_json(self._session, url, self._headers(), payload,
+                                      timeout=settings.ai_request_timeout)
+                    if resp.status_code in (404, 409, 410):
+                        raise AIServiceError(
+                            "ai_embedding", "AI જ્ઞાન કોશ શોધ હાલમાં ઉપલબ્ધ નથી.",
+                            detail=f"{model}: HTTP {resp.status_code} {resp.text[:200]}")
+                    resp.raise_for_status()
+                    data = sorted(resp.json()["data"], key=lambda d: d["index"])
+                    vecs = [d["embedding"] for d in data]
+                    if vecs and len(vecs[0]) != settings.ai_embedding_dim:
+                        raise ValueError(
+                            f"{model} returns {len(vecs[0])}-dim vectors but the index "
+                            f"stores {settings.ai_embedding_dim}")
+                    out.extend(vecs)
+                if model != settings.ai_embedding_model:
+                    logger.warning("Embeddings served by fallback model %s", model)
+                return out
+            except (AIServiceError, ValueError) as exc:
+                last_exc = exc
+                logger.warning("Embedding model %s unusable (%s)", model,
+                               getattr(exc, "detail", "") or exc)
+                continue
+        raise RuntimeError(f"AI embeddings unavailable: {last_exc}") from last_exc
 
 
 class GroqProvider(AIProvider):
