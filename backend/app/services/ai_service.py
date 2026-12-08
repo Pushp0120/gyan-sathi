@@ -12,6 +12,8 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+MSG_TIMEOUT = "AI સેવા ધીમી છે. થોડા સમય પછી ફરી પ્રયાસ કરો."
+
 
 class AIServiceError(RuntimeError):
     """Provider failure with a stable machine-readable code.
@@ -34,6 +36,10 @@ def _classify_http(status: int | None) -> tuple[str, str]:
         return "ai_auth", "AI સેવાની ચાવી માન્ય નથી. કૃપા કરીને એડમિનને જાણ કરો."
     if status == 404:
         return "ai_model", "AI મોડેલ ઉપલબ્ધ નથી. કૃપા કરીને એડમિનને જાણ કરો."
+    if status in (400, 422):
+        # The provider rejects the request itself (e.g. an unsupported body
+        # field) — not a transient outage, so it must not read as "unavailable".
+        return "ai_request", "AI વિનંતી સ્વીકારી શકાઈ નથી. થોડીવાર પછી ફરી પ્રયાસ કરો."
     if status == 413:
         return "ai_payload", "પ્રશ્ન ખૂબ મોટો છે. ટૂંકો પ્રશ્ન પૂછીને ફરી પ્રયાસ કરો."
     if status == 429:
@@ -78,6 +84,40 @@ class NVIDIAProvider(AIProvider):
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
 
+    @staticmethod
+    def _payload(model: str, messages: list[dict], temperature: float,
+                 max_tokens: int, stream: bool) -> dict:
+        payload: dict = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": stream,
+        }
+        # Nemotron models: disable thinking so content is clean student-facing text.
+        # The hosted NIM schema is additionalProperties=false and answers any
+        # unknown field with HTTP 400 "Unsupported parameter(s)" — on EVERY call.
+        # The documented switch is chat_template_kwargs.enable_thinking; the older
+        # {"thinking": false} spelling is what made the tutor report "AI સેવા
+        # હાલમાં ઉપલબ્ધ નથી" for even a plain "Hi".
+        if "nemotron" in model.lower():
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        return payload
+
+    @staticmethod
+    def _candidate_models(model: str) -> list[str]:
+        """The configured model first, then the fallbacks it degrades to.
+
+        A model id can stop being served for an account (NVIDIA returned 404 for
+        nvidia/nemotron-3-super-120b-a12b) or be rejected outright. Falling
+        forward keeps the tutor answering instead of failing every request.
+        """
+        models = [model]
+        for fallback in settings.ai_model_fallback_list:
+            if fallback not in models:
+                models.append(fallback)
+        return models
+
     def chat(
         self,
         messages: list[dict],
@@ -87,59 +127,108 @@ class NVIDIAProvider(AIProvider):
         stream: bool = False,
     ):
         model = model or settings.ai_model
-        payload: dict = {
-            "model": model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "stream": stream,
-        }
-        # Nemotron models: disable thinking so content is clean student-facing text
-        if "nemotron" in model:
-            payload["chat_template_kwargs"] = {"thinking": False}
         url = f"{self.base_url}/chat/completions"
+        if stream:
+            return self._stream_response(
+                url, self._payload(model, messages, temperature, max_tokens, True))
+
+        errors: list[AIServiceError] = []
+        for candidate in self._candidate_models(model):
+            body = self._payload(candidate, messages, temperature, max_tokens, False)
+            for strip_extras in (False, True):
+                if strip_extras:
+                    # A provider that rejects an optional field still answers a
+                    # plain OpenAI body, so drop the extras before giving up.
+                    body.pop("chat_template_kwargs", None)
+                try:
+                    return self._chat_once(url, body)
+                except AIServiceError as exc:
+                    errors.append(exc)
+                    logger.warning("AI model %s failed [%s]: %s",
+                                   candidate, exc.code, exc.detail or exc.message)
+                    if exc.code in ("ai_auth", "ai_payload"):
+                        raise  # key or question size: another model cannot help
+                    if exc.code == "ai_request" and not strip_extras:
+                        continue
+                    break
+        raise errors[0]
+
+    def _chat_once(self, url: str, payload: dict) -> dict:
         last_exc: Exception | None = None
         for attempt in range(3):
             try:
-                if stream:
-                    return self._stream_response(url, payload)
-                resp = _post_json(
-                    self._session, url, self._headers(), payload, timeout=settings.ai_request_timeout
-                )
-                # NVIDIA free tier also signals transient overload with plain 500s
-                if resp.status_code in (429, 500, 502, 503, 504):
-                    last_exc = RuntimeError(f"AI HTTP {resp.status_code}")
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                resp.raise_for_status()
-                data = resp.json()
-                # Some errors arrive as HTTP 200 with an error body instead of an error status
-                if isinstance(data, dict) and data.get("error"):
-                    last_exc = RuntimeError(f"AI HTTP 200 error: {str(data['error'])[:150]}")
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                content = data["choices"][0]["message"].get("content") or ""
-                usage = data.get("usage", {}) or {}
-                return {"content": content, "tokens": usage.get("total_tokens", 0)}
-            except requests.HTTPError as exc:
-                raise exc
+                resp = _post_json(self._session, url, self._headers(), payload,
+                                  timeout=settings.ai_request_timeout)
             except requests.Timeout as exc:
                 last_exc = exc
                 time.sleep(1.5 * (attempt + 1))
+                continue
             except requests.RequestException as exc:
                 last_exc = exc
                 time.sleep(1.5 * (attempt + 1))
+                continue
+            # NVIDIA free tier also signals transient overload with plain 500s
+            if resp.status_code in (429, 500, 502, 503, 504):
+                last_exc = RuntimeError(f"AI HTTP {resp.status_code}: {resp.text[:200]}")
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            if resp.status_code >= 400:
+                code, message = _classify_http(resp.status_code)
+                raise AIServiceError(code, message,
+                                     detail=f"HTTP {resp.status_code}: {resp.text[:300]}")
+            data = resp.json()
+            # Some errors arrive as HTTP 200 with an error body instead of an error status
+            if isinstance(data, dict) and data.get("error"):
+                err = data["error"]
+                detail = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                code, message = _classify_http(400)
+                raise AIServiceError(code, message, detail=str(detail)[:300])
+            content = data["choices"][0]["message"].get("content") or ""
+            usage = data.get("usage", {}) or {}
+            return {"content": content, "tokens": usage.get("total_tokens", 0)}
         if isinstance(last_exc, requests.Timeout):
-            raise TimeoutError("AI સેવા ધીમી છે. થોડા સમય પછી ફરી પ્રયાસ કરો.")
-        raise RuntimeError("AI સેવા હાલમાં ઉપલબ્ધ નથી. થોડીવાર પછી ફરી પ્રયાસ કરો.")
+            raise AIServiceError("ai_timeout", MSG_TIMEOUT, detail=str(last_exc)) from last_exc
+        code, message = _classify_http(503)
+        raise AIServiceError(code, message, detail=str(last_exc)) from last_exc
 
     def _stream_response(self, url: str, payload: dict) -> Generator[str, None, None]:
-        """Yield content deltas from an SSE stream.
+        """Yield content deltas, falling forward across models.
+
+        Nothing has been yielded on the failure paths that retry, so another
+        model (or the same one without provider extras) can still answer. Once
+        partial text has reached the student we must not retry: it would
+        duplicate what they already read."""
+        errors: list[AIServiceError] = []
+        for candidate in self._candidate_models(payload["model"]):
+            body = self._payload(candidate, payload["messages"], payload["temperature"],
+                                 payload["max_tokens"], True)
+            for strip_extras in (False, True):
+                if strip_extras:
+                    body.pop("chat_template_kwargs", None)
+                pieces = 0
+                try:
+                    for piece in self._stream_once(url, body):
+                        pieces += 1
+                        yield piece
+                    return
+                except AIServiceError as exc:
+                    errors.append(exc)
+                    logger.warning("AI model %s failed [%s]: %s",
+                                   candidate, exc.code, exc.detail or exc.message)
+                    if pieces:
+                        raise
+                    if exc.code in ("ai_auth", "ai_payload"):
+                        raise
+                    if exc.code == "ai_request" and not strip_extras:
+                        continue
+                    break
+        raise errors[0]
+
+    def _stream_once(self, url: str, payload: dict) -> Generator[str, None, None]:
+        """One model's SSE stream, with retries for transient upstream errors.
 
         NVIDIA's free tier sometimes returns HTTP 200 whose stream carries an
-        in-band error (e.g. ResourceExhausted) and no content at all. While
-        NOTHING has been yielded yet that is safe to retry; after partial
-        content we must not retry (it would duplicate text)."""
+        in-band error (e.g. ResourceExhausted) and no content at all."""
         last_exc: Exception | None = None
         last_status: int | None = None
         for attempt in range(3):
@@ -150,10 +239,15 @@ class NVIDIAProvider(AIProvider):
                                 stream=True, timeout=(15, settings.ai_request_timeout)) as resp:
                     last_status = resp.status_code
                     if resp.status_code in (429, 500, 502, 503, 504):
-                        last_exc = RuntimeError(f"AI HTTP {resp.status_code}")
+                        last_exc = RuntimeError(f"AI HTTP {resp.status_code}: {resp.text[:200]}")
                         time.sleep(1.5 * (attempt + 1))
                         continue
-                    resp.raise_for_status()
+                    if resp.status_code >= 400:
+                        # The body names the rejected field / missing model, which
+                        # is the difference between a fixable bug and "unavailable".
+                        code, message = _classify_http(resp.status_code)
+                        raise AIServiceError(code, message,
+                                             detail=f"HTTP {resp.status_code}: {resp.text[:300]}")
                     # SSE bodies carry no charset; requests would decode text/* as
                     # ISO-8859-1 and turn Gujarati into mojibake. Force UTF-8.
                     resp.encoding = "utf-8"
@@ -181,6 +275,8 @@ class NVIDIAProvider(AIProvider):
                 if pieces:
                     return
                 last_exc = RuntimeError(f"AI ખાલી જવાબ: {err_msg}" if err_msg else "AI ખાલી જવાબ")
+            except AIServiceError:
+                raise
             except requests.Timeout:
                 last_exc = TimeoutError("AI સેવા ધીમી છે.")
             except Exception as exc:
@@ -189,7 +285,7 @@ class NVIDIAProvider(AIProvider):
             if attempt < 2:
                 time.sleep(1.5 * (attempt + 1))
         if isinstance(last_exc, TimeoutError):
-            raise AIServiceError("ai_timeout", "AI સેવા ધીમી છે. થોડા સમય પછી ફરી પ્રયાસ કરો.",
+            raise AIServiceError("ai_timeout", MSG_TIMEOUT,
                                  detail=str(last_exc)) from last_exc
         if last_status is None or last_status == 200:
             # 200 with no content is the in-band ResourceExhausted/empty case.
