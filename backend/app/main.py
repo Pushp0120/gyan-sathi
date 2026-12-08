@@ -188,6 +188,52 @@ def health(ai_probe: int = 0):
             probe["embed_ok"] = len(vec[0]) if vec else 0
         except Exception as exc:  # noqa: BLE001
             probe["embed_ok"] = f"{type(exc).__name__}: {exc}"[:300]
+        # Which embedding ids still answer, and at what dimension (the stored
+        # vectors are 2048-dim, so a replacement must match).
+        import requests as _rq
+
+        probe["embed_try"] = []
+        for candidate in (s.ai_embedding_model, "nvidia/nemotron-3.5-embed-1b",
+                          "nvidia/nemotron-3.5-embed-8b", "nvidia/embed-qa-4",
+                          "nvidia/nv-embedqa-mistral-7b-v2"):
+            entry: dict = {"model": candidate}
+            try:
+                r = _rq.post(f"{s.nvidia_base_url.rstrip('/')}/embeddings",
+                             headers=provider._headers(), timeout=25,
+                             json={"input": ["hi"], "model": candidate,
+                                   "input_type": "query", "encoding_format": "float"})
+                entry["status"] = r.status_code
+                if r.ok:
+                    entry["dim"] = len(r.json()["data"][0]["embedding"])
+                else:
+                    entry["body"] = r.text[:120]
+            except Exception as exc:  # noqa: BLE001
+                entry["status"] = f"{type(exc).__name__}: {exc}"[:120]
+            probe["embed_try"].append(entry)
+        # Full-fidelity tutor call: the same system prompts the app sends.
+        try:
+            from app.prompts.gujarati_tutor import build_system_prompt, build_user_context
+
+            tutor_msgs = [
+                {"role": "system", "content": build_system_prompt("ask")},
+                {"role": "system", "content": build_user_context(10, None, None, "gu")},
+                {"role": "user", "content": "પ્રકાશસંશ્લેષણ એટલે શું? ટૂંકમાં સમજાવો."},
+            ]
+            stream = provider.chat(tutor_msgs, model=choose_model("ask"),
+                                   temperature=0.2, max_tokens=64, stream=True)
+            got2: list[str] = []
+            for piece in stream:
+                got2.append(piece)
+                if len(got2) >= 12:
+                    break
+            probe["tutor"] = {"ok": bool(got2), "pieces": len(got2),
+                             "sample": "".join(got2)[:160]}
+        except AIServiceError as exc:
+            probe["tutor"] = {"ok": False, "code": exc.code,
+                              "detail": (exc.detail or exc.message)[:800]}
+        except Exception as exc:  # noqa: BLE001
+            probe["tutor"] = {"ok": False, "code": "exception",
+                              "detail": f"{type(exc).__name__}: {exc}"[:800]}
     except AIServiceError as exc:
         probe.update(ok=False, code=exc.code, detail=(exc.detail or exc.message)[:800])
     except Exception as exc:  # noqa: BLE001 — diagnostics must never 500
