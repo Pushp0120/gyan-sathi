@@ -30,7 +30,13 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
     ai_model: str = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
-    ai_model_advanced: str = "nvidia/nemotron-3-super-120b-a12b"
+    ai_model_advanced: str = "nvidia/nemotron-3-ultra-550b-a55b"
+    # Tried in order when the configured model is refused (rejected request
+    # body, 404 "not found for account", empty stream). A model id can stop
+    # being served, so the tutor degrades to the next one instead of failing.
+    ai_model_fallbacks: str = (
+        "nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3.5-super-vl-120b-a12b"
+    )
     # Groq model ids are provider-specific; its endpoint rejects an NVIDIA id
     # outright (HTTP 404 model_not_found), so it needs its own defaults.
     groq_model: str = "llama-3.3-70b-versatile"
@@ -88,6 +94,10 @@ class Settings(BaseSettings):
         env_file = ".env"
         env_file_encoding = "utf-8"
         extra = "ignore"
+
+    @property
+    def ai_model_fallback_list(self) -> list[str]:
+        return [m.strip() for m in self.ai_model_fallbacks.split(",") if m.strip()]
 
     @property
     def cors_origin_list(self) -> list[str]:
