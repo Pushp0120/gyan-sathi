@@ -41,7 +41,11 @@ class Settings(BaseSettings):
     # outright (HTTP 404 model_not_found), so it needs its own defaults.
     groq_model: str = "llama-3.3-70b-versatile"
     groq_model_advanced: str = "llama-3.3-70b-versatile"
-    ai_embedding_model: str = "nvidia/nemotron-3-embed-1b"
+    # nvidia/nemotron-3-embed-1b reached end of life (HTTP 410 Gone) and
+    # retrieval fell back to keyword search; 3.5-embed-1b is its 2048-dim
+    # successor, which is the dimension the stored vectors use.
+    ai_embedding_model: str = "nvidia/nemotron-3.5-embed-1b"
+    ai_embedding_fallbacks: str = "nvidia/nemotron-3.5-embed-1b"
     ai_embedding_dim: int = 2048
     ai_request_timeout: int = 120
 
@@ -98,6 +102,10 @@ class Settings(BaseSettings):
     @property
     def ai_model_fallback_list(self) -> list[str]:
         return [m.strip() for m in self.ai_model_fallbacks.split(",") if m.strip()]
+
+    @property
+    def ai_embedding_fallback_list(self) -> list[str]:
+        return [m.strip() for m in self.ai_embedding_fallbacks.split(",") if m.strip()]
 
     @property
     def cors_origin_list(self) -> list[str]:
