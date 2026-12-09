@@ -114,6 +114,7 @@ export interface Plan {
 
 export interface SubscriptionStatus {
   is_premium: boolean
+  premium_until?: string | null
   subscription: {
     id: string
     status: string
@@ -128,11 +129,34 @@ export interface SubscriptionStatus {
   payment_mode: string
 }
 
+export interface StreakRewardInfo {
+  cycle: number
+  days: number
+  started_at: string | null
+  ends_at: string | null
+  expires_on: string | null
+  granted_today: boolean
+  active: boolean
+}
+
+export interface StreakInfo {
+  enabled: boolean
+  current_streak: number
+  required_days: number
+  min_questions: number
+  cycle: number
+  credited_today: boolean
+  today_status: 'done' | 'pending'
+  reward: StreakRewardInfo | null
+  premium_until: string | null
+}
+
 export interface ProgressData {
   questions_asked: number
   quiz_attempts: number
   chapters_studied: number
   streak_days: number
+  streak?: StreakInfo
   recent_quiz: {
     id: string
     score_percent: number

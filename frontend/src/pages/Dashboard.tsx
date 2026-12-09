@@ -5,6 +5,7 @@ import { api } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import type { ProgressData, Subject } from '../types'
 import Logo from '../components/Logo'
+import StreakReward from '../components/StreakReward'
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -47,6 +48,7 @@ export default function Dashboard() {
             <Logo size={52} withText={false} />
           </div>
         </div>
+        <StreakReward streak={progress?.streak} compact />
         <div className="mt-4 flex flex-wrap gap-2">
           {quickActions.map(({ to, label, icon: Icon, color }) => (
             <button

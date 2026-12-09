@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Flame } from 'lucide-react'
 import { api } from '../services/api'
 import type { ProgressData } from '../types'
+import StreakReward from '../components/StreakReward'
 
 export default function Progress() {
   const [data, setData] = useState<ProgressData | null>(null)
@@ -16,6 +17,8 @@ export default function Progress() {
   return (
     <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
       <h1 className="text-lg font-bold text-navy-900">અભ્યાસ પ્રગતિ 📊</h1>
+
+      <StreakReward streak={data?.streak} />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[

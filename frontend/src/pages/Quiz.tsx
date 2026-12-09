@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Brain, CheckCircle2, ChevronRight, RotateCcw, XCircle } from 'lucide-react'
 import { api } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
-import type { Chapter, QuizQuestion, Subject } from '../types'
+import type { Chapter, QuizQuestion, StreakInfo, Subject } from '../types'
+import StreakReward from '../components/StreakReward'
 
 type Stage = 'setup' | 'playing' | 'result'
 
@@ -12,6 +13,7 @@ interface Result {
   wrong: number
   score_percent: number
   details: { question_index: number; selected: string; correct: string; is_right: boolean }[]
+  streak?: StreakInfo
 }
 
 export default function Quiz() {
@@ -229,6 +231,7 @@ export default function Quiz() {
             <RotateCcw size={15} /> ફરી રમો
           </button>
         </div>
+        <StreakReward streak={result.streak} />
         <div className="space-y-3">
           <h2 className="font-bold text-navy-900">સમજૂતી સાથે સમીક્ષા</h2>
           {result.details.map((d, i) => {
