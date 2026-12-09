@@ -22,8 +22,17 @@ def _parse_questions(raw: str) -> list[dict]:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        logger.warning("Quiz parse failed")
-        return []
+        # A response cut off by the token limit leaves the array unclosed.
+        # Salvage every complete object so a partial answer still works.
+        data = []
+        for obj in re.findall(r"\{[^{}]*\}", raw, re.DOTALL):
+            try:
+                data.append(json.loads(obj))
+            except json.JSONDecodeError:
+                continue
+        if not data:
+            logger.warning("Quiz parse failed")
+            return []
     out = []
     for q in data:
         if not isinstance(q, dict):
@@ -83,7 +92,7 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
          {"role": "user", "content": "\n\n".join(user_parts)}],
         model=choose_model("ask"),
         temperature=0.4,
-        max_tokens=2000,
+        max_tokens=3000,
     )
     questions = _parse_questions(sanitize_gujarati(resp["content"]))[:count]
     if not questions:
