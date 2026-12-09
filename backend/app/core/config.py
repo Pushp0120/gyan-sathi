@@ -66,6 +66,16 @@ class Settings(BaseSettings):
     premium_price_inr: int = 10
     premium_duration_days: int = 365
 
+    # Streak reward — free Premium after N credited quiz days.
+    # OFF until the owner approves the launch rules. While false, no day is
+    # credited and no reward is granted, so the feature cannot start early.
+    streak_reward_enabled: bool = False
+    streak_required_days: int = 30
+    streak_min_questions: int = 10
+    streak_reward_days: int = 30        # exactly 30 days, approved rule
+    streak_timezone: str = "Asia/Kolkata"
+    streak_restart_after_reward: bool = True
+
     # Payments — UPI QR manual flow (phone number readable from the QR itself)
     upi_qr_payment_enabled: bool = True
     upi_payee_name: str = "Gyan Sathi"
