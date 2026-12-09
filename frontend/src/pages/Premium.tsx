@@ -144,8 +144,9 @@ export default function Premium() {
           <ShieldCheck className="mx-auto text-brand-green" size={32} />
           <div className="font-bold text-navy-900">તમે Premium સભ્ય છે ✓</div>
           <div className="text-xs text-navy-500">
-            મર્યાદા: {status?.subscription?.expires_at
-              ? new Date(status.subscription.expires_at).toLocaleDateString('gu-IN')
+            મર્યાદા: {status?.premium_until || status?.subscription?.expires_at
+              ? new Date((status.premium_until || status.subscription?.expires_at) as string)
+                  .toLocaleDateString('gu-IN')
               : '—'}
           </div>
         </div>
