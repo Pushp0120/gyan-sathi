@@ -11,6 +11,7 @@ from app.models.progress import StudentProgress
 from app.models.quiz import QuizAttempt
 from app.models.subject import Subject
 from app.models.user import User
+from app.services import streak_service
 
 router = APIRouter(prefix="/api", tags=["progress"])
 
@@ -58,11 +59,16 @@ def get_progress(user: User = Depends(get_current_user), db: Session = Depends(g
             e["avg_completion"] = round(e["avg_completion"] / e["chapters"], 1)
         subjects_out.append(e)
 
+    # Read-only unless the streak reward is enabled; then it also repairs a
+    # credit or reward write that failed earlier today.
+    streak = streak_service.reconcile(db, user.id)
+
     return {
         "questions_asked": questions_asked,
         "quiz_attempts": len(attempts),
         "chapters_studied": len(progress_rows),
-        "streak_days": user.streak_days or 0,
+        "streak_days": streak["current_streak"] if streak["enabled"] else (user.streak_days or 0),
+        "streak": streak,
         "recent_quiz": [a.to_dict() for a in attempts[:5]],
         "subjects": subjects_out,
         "chapters": [

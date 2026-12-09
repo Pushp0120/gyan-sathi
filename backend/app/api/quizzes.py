@@ -12,7 +12,7 @@ from app.models.quiz import QuizAttempt
 from app.models.subject import Subject
 from app.models.user import User
 from app.schemas import QuizGenerateRequest, QuizSubmitRequest
-from app.services import usage_service
+from app.services import streak_service, usage_service
 from app.services.quiz_service import generate_quiz, score_attempt
 from app.utils.time import utcnow
 
@@ -67,11 +67,8 @@ def _score_and_store(body: QuizSubmitRequest, user: User, db: Session):
         qid = a.get("question_id")
         selected = (a.get("selected") or "").strip()
         q = db.query(QuizQuestion).filter(QuizQuestion.id == qid).first() if qid else None
-        if q:
-            right = selected == (q.correct_answer or "").strip()
-        else:
-            # questions may not be persisted by id (generated set); compare stored text
-            right = bool(a.get("is_right"))
+        # Only a stored question can score. An unknown id is never trusted.
+        right = bool(q) and selected == (q.correct_answer or "").strip()
         if right:
             correct += 1
         details.append({"question_id": qid, "question_index": a.get("question_index"),
@@ -109,8 +106,12 @@ def _score_and_store(body: QuizSubmitRequest, user: User, db: Session):
         row.last_studied_at = utcnow()
 
     db.commit()
+    # Credit the streak day from the stored attempt. Off by default; never
+    # changes the score and never fails the submit.
+    streak = streak_service.on_quiz_submit(db, user.id, attempt.id)
     return {"attempt_id": attempt.id, "total": total, "correct": correct,
-            "wrong": total - correct, "score_percent": score_percent, "details": details}
+            "wrong": total - correct, "score_percent": score_percent,
+            "details": details, "streak": streak}
 
 
 @router.get("/quiz/history")

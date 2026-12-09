@@ -77,9 +77,13 @@ def subscription_verify(body: SubscriptionVerifyRequest,
 def subscription_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     sub = usage_service.active_subscription(db, user.id)
     usage = usage_service.usage_snapshot(db, user.id)
+    until = usage_service.premium_until(db, user.id)
     return {
-        "is_premium": bool(sub),
+        # A streak reward counts as Premium too, but `subscription` stays
+        # billing-only so the paid plan is never shown as changed.
+        "is_premium": usage_service.is_premium(db, user.id),
         "subscription": sub.to_dict() if sub else None,
+        "premium_until": until.isoformat() if until else None,
         "usage": usage,
         "payment_mode": settings.payment_mode,
     }
