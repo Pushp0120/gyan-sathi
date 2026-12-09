@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import time
 
 from sqlalchemy.orm import Session
 
@@ -102,24 +103,32 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
         user_parts.append("(નોંધ: જ્ઞાન કોશમાં આ પ્રકરણની સામગ્રી મર્યાદિત છે; સામાન્ય GSEB અભ્યાસક્રમ પ્રમાણે સરળ પ્રશ્નો બનાવો.)")
 
     provider = get_ai_provider()
+    started = time.monotonic()
     questions = _request_questions(provider, sys_prompt, user_parts, ask_count)[:count]
 
-    # One retry fills the gap when the model returned too few questions.
-    if len(questions) < count:
+    # Top up when the model returned too few questions. The function must end
+    # before the 60 s serverless limit, so stop asking after 40 s.
+    for _ in range(2):
+        if len(questions) >= count or time.monotonic() - started > 40:
+            break
         missing = count - len(questions)
         try:
-            more = _request_questions(provider, sys_prompt, user_parts, missing + 1)
+            more = _request_questions(provider, sys_prompt, user_parts, missing + 3)
         except Exception as exc:  # noqa: BLE001 — keep the questions we have
             logger.warning("Quiz top-up failed: %s", exc)
-            more = []
+            break
         seen = {q["question"] for q in questions}
+        added = 0
         for q in more:
             if q["question"] in seen:
                 continue
             questions.append(q)
             seen.add(q["question"])
+            added += 1
             if len(questions) >= count:
                 break
+        if not added:
+            break
 
     questions = questions[:count]
     if not questions:
