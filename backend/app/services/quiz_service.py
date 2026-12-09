@@ -68,9 +68,12 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
 
     from app.prompts.gujarati_tutor import build_system_prompt
 
+    # Ask for a few extra: the model sometimes drops or cuts the last object,
+    # and a 10-question quiz must really have 10 questions.
+    ask_count = count + 2
     sys_prompt = build_system_prompt(
         "quiz",
-        extra=f"Generate exactly {count} MCQ questions in Gujarati. Respond ONLY with a JSON array: "
+        extra=f"Generate exactly {ask_count} MCQ questions in Gujarati. Respond ONLY with a JSON array: "
               '[{"question":"...","options":["...","...","...","..."],"answer":"... exactly one option text",'
               '"explanation":"...","difficulty":"easy|medium|hard"}]. '
               "The answer must exactly match one of the options."
@@ -82,7 +85,7 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
         user_parts.append(context)
     else:
         user_parts.append("(નોંધ: જ્ઞાન કોશમાં આ પ્રકરણની સામગ્રી મર્યાદિત છે; સામાન્ય GSEB અભ્યાસક્રમ પ્રમાણે સરળ પ્રશ્નો બનાવો.)")
-    user_parts.append(f"કુલ {count} પ્રશ્નો બનાવો.")
+    user_parts.append(f"કુલ {ask_count} પ્રશ્નો બનાવો.")
 
     provider = get_ai_provider()
     # Use the fast model here. The advanced model needs more than the 60 s
