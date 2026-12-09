@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from sqlalchemy.orm import Session
 
@@ -53,6 +54,18 @@ def _parse_questions(raw: str) -> list[dict]:
     return out
 
 
+def _build_system_prompt(ask_count: int) -> str:
+    from app.prompts.gujarati_tutor import build_system_prompt
+
+    return build_system_prompt(
+        "quiz",
+        extra=f"Generate exactly {ask_count} MCQ questions in Gujarati. Respond ONLY with a JSON array: "
+              '[{"question":"...","options":["...","...","...","..."],"answer":"... exactly one option text",'
+              '"explanation":"...","difficulty":"easy|medium|hard"}]. '
+              "The answer must exactly match one of the options."
+    )
+
+
 def _request_questions(provider, sys_prompt: str, user_parts: list[str],
                        ask_count: int) -> list[dict]:
     """One model call. The fast model is used because the advanced model needs
@@ -66,6 +79,21 @@ def _request_questions(provider, sys_prompt: str, user_parts: list[str],
         max_tokens=3000,
     )
     return _parse_questions(sanitize_gujarati(resp["content"]))
+
+
+def _merge(target: list[dict], extra: list[dict], count: int) -> int:
+    """Add questions that are not already present. Returns how many were added."""
+    seen = {q["question"] for q in target}
+    added = 0
+    for q in extra:
+        if q["question"] in seen:
+            continue
+        target.append(q)
+        seen.add(q["question"])
+        added += 1
+        if len(target) >= count:
+            break
+    return added
 
 
 def generate_quiz(db: Session, standard: int, subject_id: str | None,
@@ -82,18 +110,6 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
     )
     context, _sources = build_rag_context(chunks)
 
-    from app.prompts.gujarati_tutor import build_system_prompt
-
-    # Ask for a few extra: the model sometimes drops or cuts the last object,
-    # and a 10-question quiz must really have 10 questions.
-    ask_count = count + 2
-    sys_prompt = build_system_prompt(
-        "quiz",
-        extra=f"Generate exactly {ask_count} MCQ questions in Gujarati. Respond ONLY with a JSON array: "
-              '[{"question":"...","options":["...","...","...","..."],"answer":"... exactly one option text",'
-              '"explanation":"...","difficulty":"easy|medium|hard"}]. '
-              "The answer must exactly match one of the options."
-    )
     user_parts = [f"ધોરણ: {standard}", f"વિષય: {subject_gu}"]
     if chapter_gu:
         user_parts.append(f"પ્રકરણ: {chapter_gu}")
@@ -104,31 +120,34 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
 
     provider = get_ai_provider()
     started = time.monotonic()
-    questions = _request_questions(provider, sys_prompt, user_parts, ask_count)[:count]
+    questions: list[dict] = []
 
-    # Top up when the model returned too few questions. The function must end
-    # before the 60 s serverless limit, so stop asking after 40 s.
-    for _ in range(2):
-        if len(questions) >= count or time.monotonic() - started > 40:
-            break
-        missing = count - len(questions)
+    # Two parallel batches: the model often returns fewer questions than asked,
+    # and parallel calls keep the whole request inside the 60 s limit.
+    per_batch = count // 2 + 2
+    sys_prompt = _build_system_prompt(per_batch)
+
+    def _batch() -> list[dict]:
         try:
-            more = _request_questions(provider, sys_prompt, user_parts, missing + 3)
+            return _request_questions(provider, sys_prompt, user_parts, per_batch)
+        except Exception as exc:  # noqa: BLE001 — one failed batch is enough
+            logger.warning("Quiz batch failed: %s", exc)
+            return []
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(_batch) for _ in range(2)]
+        for fut in futures:
+            _merge(questions, fut.result(), count)
+
+    # One more round fills a short quiz, still inside the time limit.
+    if len(questions) < count and time.monotonic() - started < 35:
+        missing = count - len(questions)
+        sys_prompt = _build_system_prompt(missing + 2)
+        try:
+            _merge(questions, _request_questions(provider, sys_prompt, user_parts,
+                                                 missing + 2), count)
         except Exception as exc:  # noqa: BLE001 — keep the questions we have
             logger.warning("Quiz top-up failed: %s", exc)
-            break
-        seen = {q["question"] for q in questions}
-        added = 0
-        for q in more:
-            if q["question"] in seen:
-                continue
-            questions.append(q)
-            seen.add(q["question"])
-            added += 1
-            if len(questions) >= count:
-                break
-        if not added:
-            break
 
     questions = questions[:count]
     if not questions:
