@@ -52,6 +52,21 @@ def _parse_questions(raw: str) -> list[dict]:
     return out
 
 
+def _request_questions(provider, sys_prompt: str, user_parts: list[str],
+                       ask_count: int) -> list[dict]:
+    """One model call. The fast model is used because the advanced model needs
+    more than the 60 s serverless limit for a 10-question quiz (504)."""
+    parts = user_parts + [f"કુલ {ask_count} પ્રશ્નો બનાવો."]
+    resp = provider.chat(
+        [{"role": "system", "content": sys_prompt},
+         {"role": "user", "content": "\n\n".join(parts)}],
+        model=choose_model("ask"),
+        temperature=0.4,
+        max_tokens=3000,
+    )
+    return _parse_questions(sanitize_gujarati(resp["content"]))
+
+
 def generate_quiz(db: Session, standard: int, subject_id: str | None,
                   chapter_id: str | None, subject_gu: str, chapter_gu: str,
                   count: int = 5, student_id: str | None = None) -> list[dict]:
@@ -85,19 +100,28 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
         user_parts.append(context)
     else:
         user_parts.append("(નોંધ: જ્ઞાન કોશમાં આ પ્રકરણની સામગ્રી મર્યાદિત છે; સામાન્ય GSEB અભ્યાસક્રમ પ્રમાણે સરળ પ્રશ્નો બનાવો.)")
-    user_parts.append(f"કુલ {ask_count} પ્રશ્નો બનાવો.")
 
     provider = get_ai_provider()
-    # Use the fast model here. The advanced model needs more than the 60 s
-    # serverless limit to write 10 questions, so the request timed out (504).
-    resp = provider.chat(
-        [{"role": "system", "content": sys_prompt},
-         {"role": "user", "content": "\n\n".join(user_parts)}],
-        model=choose_model("ask"),
-        temperature=0.4,
-        max_tokens=3000,
-    )
-    questions = _parse_questions(sanitize_gujarati(resp["content"]))[:count]
+    questions = _request_questions(provider, sys_prompt, user_parts, ask_count)[:count]
+
+    # One retry fills the gap when the model returned too few questions.
+    if len(questions) < count:
+        missing = count - len(questions)
+        try:
+            more = _request_questions(provider, sys_prompt, user_parts, missing + 1)
+        except Exception as exc:  # noqa: BLE001 — keep the questions we have
+            logger.warning("Quiz top-up failed: %s", exc)
+            more = []
+        seen = {q["question"] for q in questions}
+        for q in more:
+            if q["question"] in seen:
+                continue
+            questions.append(q)
+            seen.add(q["question"])
+            if len(questions) >= count:
+                break
+
+    questions = questions[:count]
     if not questions:
         raise RuntimeError("ક્વિઝ બનાવવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો.")
 
