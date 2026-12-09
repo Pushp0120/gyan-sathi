@@ -151,7 +151,27 @@ def health(ai_probe: int = 0, email_probe: int = 0):
         mail: dict = {
             "brevo_api_key_set": bool(s.brevo_api_key),
             "smtp_configured": bool(s.smtp_host and s.smtp_user),
+            "smtp_host": s.smtp_host,
+            "smtp_port": s.smtp_port,
+            "smtp_user": s.smtp_user,
+            "smtp_password_set": bool(s.smtp_password),
         }
+        if s.smtp_host and s.smtp_user:
+            # A real login attempt: the SMTP error text names the exact cause
+            # (wrong key, blocked IP, wrong port) instead of a generic 502.
+            import smtplib
+
+            try:
+                if s.smtp_port == 465:
+                    srv = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=15)
+                else:
+                    srv = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15)
+                    srv.starttls()
+                srv.login(s.smtp_user, s.smtp_password)
+                srv.quit()
+                mail["smtp_login"] = "ok"
+            except Exception as exc:  # noqa: BLE001 — diagnostics only
+                mail["smtp_login"] = f"{type(exc).__name__}: {exc}"[:300]
         if s.brevo_api_key:
             try:
                 import requests as _rq
