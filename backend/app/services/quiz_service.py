@@ -76,10 +76,12 @@ def generate_quiz(db: Session, standard: int, subject_id: str | None,
     user_parts.append(f"કુલ {count} પ્રશ્નો બનાવો.")
 
     provider = get_ai_provider()
+    # Use the fast model here. The advanced model needs more than the 60 s
+    # serverless limit to write 10 questions, so the request timed out (504).
     resp = provider.chat(
         [{"role": "system", "content": sys_prompt},
          {"role": "user", "content": "\n\n".join(user_parts)}],
-        model=choose_model("quiz"),
+        model=choose_model("ask"),
         temperature=0.4,
         max_tokens=2000,
     )

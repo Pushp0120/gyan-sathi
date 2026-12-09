@@ -105,13 +105,19 @@ def _send_via_brevo_api(email: str, code: str) -> dict | None:
 
 
 def send_otp_email(email: str, code: str) -> dict:
-    """Send the OTP email via Brevo API (preferred) or SMTP. Returns {sent: bool, reason?}."""
+    """Send the OTP email via Brevo API (preferred) or SMTP. Returns {sent: bool, reason?}.
+
+    If the Brevo API refuses the call (for example an IP restriction on the
+    Brevo account blocks the serverless egress IP), fall back to SMTP so a
+    single blocked channel does not stop all logins.
+    """
     via_api = _send_via_brevo_api(email, code)
-    if via_api is not None:
+    if via_api is not None and via_api.get("sent"):
         return via_api
+    api_reason = (via_api or {}).get("reason")
 
     if not settings.smtp_host or not settings.smtp_user:
-        return {"sent": False, "reason": "smtp_not_configured"}
+        return {"sent": False, "reason": api_reason or "smtp_not_configured"}
 
     msg = EmailMessage()
     msg["Subject"] = f"{code} — Gyan Sathi લોગ ઇન કોડ"
@@ -152,7 +158,7 @@ def send_otp_email(email: str, code: str) -> dict:
                 server.login(settings.smtp_user, settings.smtp_password)
                 server.send_message(msg)
         logger.info("OTP email sent to %s", email)
-        return {"sent": True}
+        return {"sent": True, "method": "smtp"}
     except Exception as exc:
         logger.error("SMTP send failed: %s", exc)
-        return {"sent": False, "reason": str(exc)[:200]}
+        return {"sent": False, "reason": f"smtp: {exc}"[:200]}
