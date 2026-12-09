@@ -98,6 +98,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # ---- Routers
 from app.api import admin, auth, chat, progress, quizzes, subjects, subscriptions, uploads  # noqa: E402
 
+
 app.include_router(auth.router)
 app.include_router(chat.router)
 app.include_router(subjects.router)
@@ -109,7 +110,7 @@ app.include_router(admin.router)
 
 
 @app.get("/api/health")
-def health(ai_probe: int = 0):
+def health(ai_probe: int = 0, email_probe: int = 0):
     """Liveness plus AI wiring. ``?ai_probe=1`` also runs one tiny live call.
 
     Without this the only evidence of a provider failure was a Gujarati bubble
@@ -136,7 +137,39 @@ def health(ai_probe: int = 0):
             "model_advanced": s.ai_model_advanced,
             "fallbacks": s.ai_model_fallback_list,
         },
+        # Booleans only — which OTP delivery channels are configured.
+        "email": {
+            "brevo_api": bool(s.brevo_api_key),
+            "smtp_host": bool(s.smtp_host),
+            "smtp_user": bool(s.smtp_user),
+            "from_email": bool(s.smtp_from_email),
+        },
     }
+    if email_probe:
+        # Which email channel answers, and the exact upstream reason when it
+        # does not. Only the code and message are returned, never the key.
+        mail: dict = {
+            "brevo_api_key_set": bool(s.brevo_api_key),
+            "smtp_configured": bool(s.smtp_host and s.smtp_user),
+        }
+        if s.brevo_api_key:
+            try:
+                import requests as _rq
+
+                r = _rq.get("https://api.brevo.com/v3/account",
+                            headers={"api-key": s.brevo_api_key,
+                                     "accept": "application/json"}, timeout=15)
+                mail["brevo_status"] = r.status_code
+                try:
+                    body = r.json()
+                    mail["brevo_code"] = body.get("code")
+                    mail["brevo_message"] = (body.get("message") or "")[:300]
+                except Exception:  # noqa: BLE001 — non-JSON error page
+                    mail["brevo_message"] = r.text[:200]
+            except Exception as exc:  # noqa: BLE001 — diagnostics only
+                mail["brevo_status"] = f"{type(exc).__name__}: {exc}"[:200]
+        payload["email_probe"] = mail
+
     if not ai_probe:
         return payload
 
@@ -163,7 +196,6 @@ def health(ai_probe: int = 0):
                     "ms": int((time.perf_counter() - t) * 1000),
                     "pieces": len(text), "sample": "".join(text)[:120],
                     "prompt_chars": sum(len(m.get("content") or "") for m in msgs)}
-
         base_url = getattr(provider, "base_url", "")
         if base_url:
             # /models names the ids this key can actually call, which is how a
