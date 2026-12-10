@@ -46,7 +46,48 @@ export default function AdminStudents() {
         />
       </div>
 
-      <div className="bg-white rounded-2xl shadow-card overflow-x-auto">
+      {/* Mobile cards */}
+      <div className="md:hidden space-y-2">
+        {students.map((s) => (
+          <div key={s.id} className="bg-white rounded-2xl shadow-card p-4 space-y-2">
+            <div className="flex items-start gap-2">
+              <div className="flex-1 min-w-0">
+                <div className="font-medium text-navy-900 truncate">{s.full_name || '—'}</div>
+                <div className="text-xs text-navy-400 truncate">{s.email}</div>
+              </div>
+              {s.is_premium ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-xs font-bold shrink-0">
+                  <Crown size={11} /> Premium
+                </span>
+              ) : (
+                <span className="text-xs text-navy-400 shrink-0">મફત</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-navy-500">
+              <span className="rounded-full bg-navy-50 px-2 py-0.5">{s.standard ? `ધોરણ ${s.standard}` : '—'}</span>
+              <span>💬 {s.questions_asked} પ્રશ્નો</span>
+              <span>📁 {s.uploads} અપલોડ</span>
+              {s.is_active ? (
+                <span className="text-brand-green font-semibold">સક્રિય</span>
+              ) : (
+                <span className="text-red-500 font-semibold">બંધ</span>
+              )}
+              <button
+                onClick={() => toggleActive(s)}
+                className="ml-auto flex items-center gap-1 rounded-lg border border-navy-100 px-2.5 py-1.5 text-red-500"
+              >
+                <UserX size={13} /> {s.is_active ? 'બંધ કરો' : 'ચાલુ કરો'}
+              </button>
+            </div>
+          </div>
+        ))}
+        {students.length === 0 && (
+          <div className="text-center text-sm text-navy-400 bg-white rounded-2xl py-8 shadow-card">કોઈ વિદ્યાર્થી મળ્યો નથી.</div>
+        )}
+      </div>
+
+      {/* Desktop table */}
+      <div className="hidden md:block bg-white rounded-2xl shadow-card overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-navy-400 border-b border-navy-100">
