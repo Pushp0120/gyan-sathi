@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Brain, CheckCircle2, ChevronRight, Flame, RotateCcw, XCircle } from 'lucide-react'
 import { api } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
@@ -19,12 +20,16 @@ interface Result {
 
 export default function Quiz() {
   const { user } = useAuth()
+  const [searchParams] = useSearchParams()
   const [stage, setStage] = useState<Stage>('setup')
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [subjectId, setSubjectId] = useState('')
   const [chapters, setChapters] = useState<Chapter[]>([])
   const [chapterId, setChapterId] = useState('')
-  const [count, setCount] = useState(5)
+  const [count, setCount] = useState(() => {
+    const c = Number(searchParams.get('count'))
+    return [5, 10, 20].includes(c) ? c : 5
+  })
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
   const [current, setCurrent] = useState(0)
   const [answers, setAnswers] = useState<{ question_index: number; selected: string }[]>([])
