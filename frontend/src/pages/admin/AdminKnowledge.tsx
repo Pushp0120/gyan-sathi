@@ -405,7 +405,7 @@ export default function AdminKnowledge() {
             </select>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={form.source_type}
             onChange={(e) => setForm({ ...form, source_type: e.target.value })}
