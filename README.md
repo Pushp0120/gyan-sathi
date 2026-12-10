@@ -20,6 +20,7 @@ Gyan Sathi is a production-ready AI tutor SaaS built specifically for **Gujarat 
 | 🧠 Quizzes | AI-generated MCQs from the knowledge base, one-question-at-a-time UI, scoring, explanations, attempt history |
 | 📊 Student Progress | Questions asked, chapters studied, per-subject progress bars, quiz scores, streaks |
 | 🔥 30-Day Streak Reward | Separate streak page with a fire animation: answer at least 10 quiz questions on 30 days in a row and get **Premium free for 30 days** |
+| 🏆 Weekly Leaderboard | Top 10 students per standard, ranked by correct answers in 10-question quizzes this week. Diamond, gold and silver badges for the top 3; your own rank shows on the home page |
 | 📁 Uploads | Files analyzed by AI; **server-side 10-upload free limit** (usage-based, never restored on delete) |
 | 👑 Premium ₹10/year | DB-driven plans, Razorpay-ready payment architecture (live + sandbox), server-side signature verification |
 | 🛡️ Admin Panel | Dashboard, students, subjects/chapters CRUD, knowledge ingestion & semantic search, subscriptions/payments, feedback review |
@@ -283,7 +284,7 @@ GyanSathi/
 │   └── src/
 │       ├── components/     # Layout (sidebar + bottom nav), Logo, Markdown, LoadingScreen
 │       ├── contexts/       # AuthContext
-│       ├── pages/          # login, signup, onboarding, dashboard, chat, history, subjects, quiz, streak, progress, uploads, premium, profile, settings
+│       ├── pages/          # login, signup, onboarding, dashboard, chat, history, subjects, quiz, streak, leaderboard, progress, uploads, premium, profile, settings
 │       │   └── admin/      # dashboard, students, subjects, chapters, knowledge, subscriptions, analytics
 │       ├── services/api.ts
 │       └── types/
