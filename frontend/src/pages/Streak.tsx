@@ -66,7 +66,7 @@ export default function Streak() {
         </div>
 
         <Link
-          to="/quiz"
+          to="/quiz?count=10"
           className="mt-4 w-full flex items-center justify-center gap-2 rounded-xl bg-brand-orange py-2.5 text-sm font-bold text-white hover:bg-brand-orange-dark"
         >
           <Brain size={16} /> આજનું ક્વિઝ રમો
