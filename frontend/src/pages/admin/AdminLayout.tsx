@@ -63,29 +63,34 @@ export default function AdminLayout() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="md:hidden sticky top-0 z-20 flex items-center gap-2 bg-navy-950 text-white px-4 py-2.5 overflow-x-auto">
-          <Logo size={28} withText={false} />
-          {nav.map(({ to, label, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                `shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${
-                  isActive ? 'bg-white text-navy-900' : 'bg-white/10 text-white/80'
-                }`
-              }
+        <header className="md:hidden sticky top-0 z-20 bg-navy-950 text-white px-3 py-2 space-y-2">
+          <div className="flex items-center gap-2">
+            <Logo size={28} withText={false} />
+            <span className="text-sm font-bold">એડમિન પેનલ</span>
+            <button
+              onClick={logout}
+              aria-label="Logout"
+              className="ml-auto shrink-0 rounded-full p-2 text-white/70 hover:bg-white/10 hover:text-white"
             >
-              {label}
-            </NavLink>
-          ))}
-          <button
-            onClick={logout}
-            aria-label="Logout"
-            className="ml-auto shrink-0 rounded-full p-2 text-white/70 hover:bg-white/10 hover:text-white"
-          >
-            <LogOut size={16} />
-          </button>
+              <LogOut size={16} />
+            </button>
+          </div>
+          <nav className="grid grid-cols-2 gap-1.5">
+            {nav.map(({ to, label, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `rounded-lg px-2 py-1.5 text-center text-xs font-medium ${
+                    isActive ? 'bg-white text-navy-900' : 'bg-white/10 text-white/80'
+                  }`
+                }
+              >
+                {label}
+              </NavLink>
+            ))}
+          </nav>
         </header>
         <main className="flex-1 overflow-y-auto bg-slate-50">
           <Outlet />
