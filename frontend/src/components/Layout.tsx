@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BookOpen,
   Brain,
@@ -6,6 +7,7 @@ import {
   Flame,
   LayoutDashboard,
   LogOut,
+  Menu,
   MessageCircle,
   Shield,
   Trophy,
@@ -36,9 +38,25 @@ const mobileNav = [
   { to: '/profile', label: 'પ્રોફાઇલ', icon: UserIcon },
 ]
 
+// Pages that are only in the desktop sidebar. They go in the mobile "વધુ" menu.
+const mobileMoreNav = [
+  { to: '/streak', label: 'સ્ટ્રીક', icon: Flame },
+  { to: '/leaderboard', label: 'લીડરબોર્ડ', icon: Trophy },
+  { to: '/progress', label: 'પ્રગતિ', icon: Brain },
+  { to: '/uploads', label: 'અપલોડ', icon: Upload },
+  { to: '/premium', label: 'પ્રીમિયમ', icon: Crown },
+]
+
 export default function Layout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  useEffect(() => {
+    setMoreOpen(false)
+  }, [location.pathname])
+
   if (!user) return null
 
   const isAdmin = user.role === 'admin'
@@ -119,9 +137,53 @@ export default function Layout() {
           <Outlet />
         </main>
 
+        {/* Mobile "more" sheet: all sidebar pages that do not fit in the bottom nav */}
+        {moreOpen && (
+          <>
+            <button
+              type="button"
+              aria-label="મેનુ બંધ કરો"
+              onClick={() => setMoreOpen(false)}
+              className="md:hidden fixed inset-0 z-40 bg-navy-900/40"
+            />
+            <div className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white rounded-t-2xl shadow-card-hover border-t border-navy-100 px-4 pt-3 pb-safe">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-sm font-bold text-navy-900">વધુ</span>
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen(false)}
+                  className="text-xs font-semibold text-brand-blue px-2 py-1 rounded-lg hover:bg-navy-50"
+                >
+                  બંધ કરો
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pb-3">
+                {[...mobileMoreNav, ...(isAdmin ? [{ to: '/admin', label: 'એડમિન પેનલ', icon: Shield }] : [])].map(
+                  ({ to, label, icon: Icon }) => (
+                    <NavLink
+                      key={to}
+                      to={to}
+                      className={({ isActive }) =>
+                        `flex items-center gap-2.5 rounded-xl border px-3 py-3 text-sm font-medium ${
+                          isActive
+                            ? 'border-brand-blue bg-navy-50 text-navy-900'
+                            : 'border-navy-100 bg-white text-navy-700'
+                        }`
+                      }
+                    >
+                      <Icon size={19} className={to === '/premium' ? 'text-brand-orange' : 'text-brand-blue'} />
+                      <span className="truncate">{label}</span>
+                    </NavLink>
+                  )
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
         {/* Mobile bottom nav */}
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-navy-100 pb-safe">
-          <div className="grid grid-cols-5">
+          <div className="grid grid-cols-6">
             {mobileNav.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
@@ -136,6 +198,17 @@ export default function Layout() {
                 {label}
               </NavLink>
             ))}
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen}
+              className={`flex flex-col items-center py-2 text-[11px] font-medium ${
+                moreOpen ? 'text-brand-blue' : 'text-navy-400'
+              }`}
+            >
+              <Menu size={21} />
+              વધુ
+            </button>
           </div>
         </nav>
       </div>
