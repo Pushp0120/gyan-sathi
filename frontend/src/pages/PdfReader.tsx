@@ -92,7 +92,7 @@ export default function PdfReader() {
   }, [pdfUrl, iframeKey])
 
   return (
-    <div className="h-[calc(100dvh-3.5rem)] flex flex-col">
+    <div className="h-full min-h-[70dvh] flex flex-col">
       {/* Toolbar */}
       <div className="flex items-center gap-2 px-3 py-2 bg-white border-b border-navy-100 shadow-sm z-10">
         <Link
