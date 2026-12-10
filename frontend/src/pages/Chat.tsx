@@ -213,22 +213,27 @@ export default function Chat() {
         {/* Chat header */}
         <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-navy-100 px-3 py-2">
           <div className="flex items-center gap-2">
-            <button className="md:hidden p-1.5 rounded-lg hover:bg-navy-50" onClick={() => setDrawerOpen(true)}>
+            <button className="md:hidden p-1.5 rounded-lg hover:bg-navy-50 shrink-0" onClick={() => setDrawerOpen(true)}>
               <Menu size={20} />
             </button>
             {conversationId && (
-              <button className="p-1.5 rounded-lg hover:bg-navy-50" onClick={newChat} aria-label="back">
+              <button className="p-1.5 rounded-lg hover:bg-navy-50 shrink-0" onClick={newChat} aria-label="back">
                 <ChevronLeft size={20} />
               </button>
             )}
             <Logo size={30} withText={false} />
+            <button onClick={newChat} className="ml-auto flex shrink-0 items-center gap-1 rounded-lg bg-navy-50 text-navy-700 px-2.5 py-1.5 text-xs font-semibold hover:bg-navy-100">
+              <Plus size={14} /> નવો
+            </button>
+          </div>
+          <div className="mt-2 flex gap-2">
             <select
               value={subjectId}
               onChange={(e) => {
                 setSubjectId(e.target.value)
                 setChapterId('')
               }}
-              className="text-xs rounded-lg border border-navy-100 px-2 py-1.5 bg-white max-w-[9rem]"
+              className="min-w-0 flex-1 text-xs rounded-lg border border-navy-100 px-2 py-1.5 bg-white truncate"
             >
               <option value="">વિષય: બધા</option>
               {subjects.map((s) => (
@@ -241,7 +246,7 @@ export default function Chat() {
               value={chapterId}
               onChange={(e) => setChapterId(e.target.value)}
               disabled={!chapters.length}
-              className="text-xs rounded-lg border border-navy-100 px-2 py-1.5 bg-white max-w-[9rem] disabled:opacity-50"
+              className="min-w-0 flex-1 text-xs rounded-lg border border-navy-100 px-2 py-1.5 bg-white truncate disabled:opacity-50"
             >
               <option value="">પ્રકરણ: બધું</option>
               {chapters.map((c) => (
@@ -250,12 +255,9 @@ export default function Chat() {
                 </option>
               ))}
             </select>
-            <button onClick={newChat} className="ml-auto flex items-center gap-1 rounded-lg bg-navy-50 text-navy-700 px-2.5 py-1.5 text-xs font-semibold hover:bg-navy-100">
-              <Plus size={14} /> નવો
-            </button>
           </div>
           {/* Mode chips */}
-          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5">
+          <div className="mt-2 flex flex-wrap gap-1.5 pb-0.5">
             {MODES.map((m) => (
               <button
                 key={m.id}
