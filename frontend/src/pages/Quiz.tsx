@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Brain, CheckCircle2, ChevronRight, RotateCcw, XCircle } from 'lucide-react'
+import { Brain, CheckCircle2, ChevronRight, Flame, RotateCcw, XCircle } from 'lucide-react'
 import { api } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import type { Chapter, QuizQuestion, StreakInfo, Subject } from '../types'
 import StreakReward from '../components/StreakReward'
+import FireAnimation from '../components/FireAnimation'
 
 type Stage = 'setup' | 'playing' | 'result'
 
@@ -31,6 +32,7 @@ export default function Quiz() {
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [celebrate, setCelebrate] = useState(false)
 
   useEffect(() => {
     api<{ subjects: Subject[] }>(`/api/subjects?standard=${user?.standard}`)
@@ -58,6 +60,7 @@ export default function Quiz() {
       setCurrent(0)
       setAnswers([])
       setSelected('')
+      setCelebrate(false)
       setStage('playing')
     } catch (e: any) {
       setError(e.message)
@@ -87,6 +90,7 @@ export default function Quiz() {
           body: JSON.stringify({ answers: payload }),
         })
         setResult(res)
+        setCelebrate(res.total >= 10)
         setStage('result')
       } catch (e: any) {
         setError(e.message)
@@ -216,6 +220,32 @@ export default function Quiz() {
     const emoji = result.score_percent >= 80 ? '🎉' : result.score_percent >= 50 ? '👍' : '💪'
     return (
       <div className="max-w-xl mx-auto px-4 py-6 space-y-4">
+        {celebrate && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/70 backdrop-blur-sm px-4">
+            <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl p-6 text-center space-y-3">
+              <FireAnimation size={150} className="mx-auto" />
+              <div className="text-lg font-extrabold text-navy-900">
+                શાબાશ! {result.total} પ્રશ્નો પૂરા થયા 🎉
+              </div>
+              <p className="text-sm text-navy-600 flex items-center justify-center gap-1.5">
+                <Flame size={15} className="text-brand-orange" />
+                {result.streak?.credited
+                  ? 'આજની સ્ટ્રીક ગણાઈ! '
+                  : result.streak?.credited_today
+                  ? 'આજની સ્ટ્રીક પહેલેથી ગણાઈ છે. '
+                  : 'સ્ટ્રીક માટે દરરોજ 10 પ્રશ્ન રમો. '}
+                Day {Math.min(result.streak?.current_streak ?? 0, result.streak?.required_days ?? 30)}/
+                {result.streak?.required_days ?? 30}
+              </p>
+              <button
+                onClick={() => setCelebrate(false)}
+                className="w-full rounded-xl bg-brand-orange text-white py-2.5 text-sm font-bold hover:bg-brand-orange-dark"
+              >
+                પરિણામ જુઓ
+              </button>
+            </div>
+          </div>
+        )}
         <div className="bg-white rounded-2xl shadow-card p-6 text-center">
           <div className="text-4xl">{emoji}</div>
           <div className="mt-2 text-3xl font-extrabold text-navy-900">

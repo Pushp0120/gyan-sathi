@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BookOpenCheck, Brain, Crown, FileQuestion, ListChecks, Sparkles } from 'lucide-react'
+import { BookOpenCheck, Brain, Crown, FileQuestion, Flame, ListChecks, Sparkles } from 'lucide-react'
 import { api } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import type { ProgressData, Subject } from '../types'
@@ -64,6 +64,24 @@ export default function Dashboard() {
           ))}
         </div>
       </section>
+
+      {/* Streak offer */}
+      <Link
+        to="/streak"
+        className="flex items-center gap-3 bg-white rounded-2xl shadow-card p-4 hover:shadow-card-hover transition"
+      >
+        <span className="shrink-0 w-12 h-12 rounded-xl bg-gradient-to-br from-brand-orange to-amber-400 flex items-center justify-center text-white">
+            <Flame size={26} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="font-bold text-sm text-navy-900">
+            {progress?.streak?.required_days ?? 30} દિવસ ક્વિઝ રમો અને Premium મફત મેળવો 🎁
+          </div>
+          <div className="text-xs text-navy-500 mt-0.5">
+            દરરોજ {progress?.streak?.min_questions ?? 10} પ્રશ્નનું ક્વિઝ પૂર્ણ કરો — તમારી સ્ટ્રીક જુઓ →
+          </div>
+        </div>
+      </Link>
 
       {/* Continue learning */}
       {progress?.chapters && progress.chapters.length > 0 && (
