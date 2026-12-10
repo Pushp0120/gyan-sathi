@@ -18,6 +18,7 @@ const Reader = lazy(() => import('./pages/Reader'))
 const PdfReader = lazy(() => import('./pages/PdfReader'))
 const Quiz = lazy(() => import('./pages/Quiz'))
 const Progress = lazy(() => import('./pages/Progress'))
+const Streak = lazy(() => import('./pages/Streak'))
 const Uploads = lazy(() => import('./pages/Uploads'))
 const Premium = lazy(() => import('./pages/Premium'))
 const Profile = lazy(() => import('./pages/Profile'))
@@ -65,6 +66,7 @@ export default function App() {
             <Route path="/textbook/:subjectId" element={<PdfReader />} />
             <Route path="/quiz" element={<Quiz />} />
             <Route path="/progress" element={<Progress />} />
+            <Route path="/streak" element={<Streak />} />
             <Route path="/uploads" element={<Uploads />} />
             <Route path="/premium" element={<Premium />} />
             <Route path="/profile" element={<Profile />} />
