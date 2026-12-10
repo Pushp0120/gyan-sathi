@@ -8,6 +8,7 @@ import {
   LogOut,
   MessageCircle,
   Shield,
+  Trophy,
   Upload,
   User as UserIcon,
 } from 'lucide-react'
@@ -20,6 +21,7 @@ const studentNav = [
   { to: '/subjects', label: 'વિષયો', icon: BookOpen },
   { to: '/quiz', label: 'ક્વિઝ', icon: Brain },
   { to: '/streak', label: 'સ્ટ્રીક', icon: Flame },
+  { to: '/leaderboard', label: 'લીડરબોર્ડ', icon: Trophy },
   { to: '/progress', label: 'પ્રગતિ', icon: Brain },
   { to: '/uploads', label: 'અપલોડ', icon: Upload },
   { to: '/premium', label: 'પ્રીમિયમ', icon: Crown },

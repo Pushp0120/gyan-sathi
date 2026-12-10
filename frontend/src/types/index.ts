@@ -152,6 +152,29 @@ export interface StreakInfo {
   credited?: boolean
 }
 
+export interface LeaderboardEntry {
+  rank: number
+  student_id: string
+  name: string
+  standard: number | null
+  points: number
+  correct: number
+  answered: number
+  quizzes: number
+  accuracy: number
+  medal: 'diamond' | 'gold' | 'silver' | null
+}
+
+export interface LeaderboardData {
+  week_start: string
+  week_end: string
+  standard: number | null
+  min_questions: number
+  top: LeaderboardEntry[]
+  me: LeaderboardEntry | null
+  total_students: number
+}
+
 export interface ProgressData {
   questions_asked: number
   quiz_attempts: number

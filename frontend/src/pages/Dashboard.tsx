@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BookOpenCheck, Brain, Crown, FileQuestion, Flame, ListChecks, Sparkles } from 'lucide-react'
+import { BookOpenCheck, Brain, Crown, FileQuestion, Flame, ListChecks, Sparkles, Trophy } from 'lucide-react'
 import { api } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
-import type { ProgressData, Subject } from '../types'
+import type { LeaderboardData, ProgressData, Subject } from '../types'
 import Logo from '../components/Logo'
 import StreakReward from '../components/StreakReward'
 
@@ -12,6 +12,7 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [progress, setProgress] = useState<ProgressData | null>(null)
+  const [leaderboard, setLeaderboard] = useState<LeaderboardData | null>(null)
 
   useEffect(() => {
     if (user?.standard) {
@@ -21,6 +22,9 @@ export default function Dashboard() {
     }
     api<ProgressData>('/api/progress')
       .then(setProgress)
+      .catch(() => {})
+    api<LeaderboardData>('/api/leaderboard')
+      .then(setLeaderboard)
       .catch(() => {})
   }, [user?.standard])
 
@@ -81,6 +85,50 @@ export default function Dashboard() {
             દરરોજ {progress?.streak?.min_questions ?? 10} પ્રશ્નનું ક્વિઝ પૂર્ણ કરો — તમારી સ્ટ્રીક જુઓ →
           </div>
         </div>
+      </Link>
+
+      {/* Weekly leaderboard */}
+      <Link
+        to="/leaderboard"
+        className="block bg-white rounded-2xl shadow-card p-4 hover:shadow-card-hover transition"
+      >
+        <div className="flex items-center justify-between mb-2.5">
+          <div className="flex items-center gap-2 font-bold text-sm text-navy-900">
+            <Trophy size={17} className="text-brand-orange" /> સાપ્તાહિક લીડરબોર્ડ
+          </div>
+          <span className="text-xs text-brand-blue font-semibold">બધું જુઓ →</span>
+        </div>
+        {leaderboard?.top?.length ? (
+          <div className="space-y-1.5">
+            {leaderboard.top.slice(0, 3).map((e) => (
+              <div key={e.student_id} className="flex items-center gap-2 text-sm">
+                <span
+                  className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                    e.rank === 1
+                      ? 'bg-cyan-100 text-cyan-700'
+                      : e.rank === 2
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {e.rank}
+                </span>
+                <span className="flex-1 min-w-0 truncate text-navy-800">{e.name}</span>
+                <span className="font-bold text-navy-900">{e.points}</span>
+                <span className="text-[10px] text-navy-400">પોઈન્ટ</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-navy-500">
+            આ અઠવાડિયે હજી કોઈએ પોઈન્ટ મેળવ્યા નથી. 10 પ્રશ્નની ક્વિઝ રમો.
+          </p>
+        )}
+        {leaderboard?.me && leaderboard.me.rank > 3 && (
+          <div className="mt-2.5 pt-2 border-t border-navy-100 text-xs text-navy-600">
+            તમારો ક્રમ: <b>#{leaderboard.me.rank}</b> · {leaderboard.me.points} પોઈન્ટ
+          </div>
+        )}
       </Link>
 
       {/* Continue learning */}
