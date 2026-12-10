@@ -149,6 +149,7 @@ export interface StreakInfo {
   today_status: 'done' | 'pending'
   reward: StreakRewardInfo | null
   premium_until: string | null
+  credited?: boolean
 }
 
 export interface ProgressData {
